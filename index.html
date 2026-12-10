@@ -1,0 +1,201 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0}</style>
+<title>I Like U</title>
+<meta name="claude:search" content="A tiny pixel-art love confession game. Walk the boy across a retro meadow to the girl, and when he reaches her the camera zooms in like a movie scene and a cardboard sign says I LIKE U. A and D keys, or hold either side of the screen.">
+<style>
+  /* one full-screen pixel scene with no on-screen controls; single look on purpose */
+  :root{color-scheme:light}
+  html,body{height:100%;overflow:hidden;background:#3fb4f0}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;image-rendering:pixelated;
+    user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+</style>
+<canvas id="c" tabindex="0" role="img" aria-label="A pixel boy and girl in a meadow. Walk him to her with the A and D keys, or by holding the left or right side of the screen."></canvas>
+<script>
+const cv=document.getElementById('c'),g=cv.getContext('2d');
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const make=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
+let cw,ch,P,W,H,M,floor,world,w,girl,boy=null,dir=1,step=0,love=0,t=0,last=0;
+const held={a:false,d:false};
+
+function size(){
+  const old=girl?(boy-8)/(girl-22):.12;
+  cw=innerWidth;ch=innerHeight;cv.width=cw;cv.height=ch;g.imageSmoothingEnabled=false;
+  P=Math.max(2,Math.floor(Math.min(cw/160,ch/170)));
+  W=Math.ceil(cw/P);H=Math.ceil(ch/P);M=Math.ceil(W/2);
+  floor=H-Math.max(34,Math.round(H*(ch>cw?.3:.23)));
+  world=make(W+M*2,H*2);w=world.getContext('2d');
+  girl=Math.round(W*.8);boy=8+old*(girl-22);
+}
+addEventListener('resize',size);size();
+
+const key=e=>e.code==='KeyA'?'a':e.code==='KeyD'?'d':null;
+addEventListener('keydown',e=>{const k=key(e);if(k)held[k]=true});
+addEventListener('keyup',e=>{const k=key(e);if(k)held[k]=false});
+const release=()=>{held.a=held.d=false};
+addEventListener('blur',release);
+cv.onpointerdown=e=>{e.preventDefault();cv.focus();cv.setPointerCapture(e.pointerId);release();held[e.clientX<cw/2?'a':'d']=true};
+cv.onpointerup=cv.onpointercancel=release;
+cv.oncontextmenu=e=>e.preventDefault();
+
+/* ---------- sprites ---------- */
+const PAL={k:'#241626',h:'#4a2c2a',H:'#6e443a',s:'#ffd2ae',S:'#e8a987',e:'#241626',p:'#ff8f9c',w:'#ffffff',
+  b:'#3d5a99',B:'#2c4176',n:'#33344f',o:'#6b3f2a',r:'#ef5d7f',R:'#c23f66',y:'#ffe066'};
+function sprite(rows){const c=make(rows[0].length,rows.length),x=c.getContext('2d');
+  rows.forEach((row,j)=>[...row].forEach((q,i)=>{if(PAL[q]){x.fillStyle=PAL[q];x.fillRect(i,j,1,1)}}));return c}
+const boyHead=[
+ "....kkkkkkk.....",
+ "..kkHHHHhhhkk...",
+ ".kHHHhhhhhhhhk..",
+ ".khHhhhhhhhhhhk.",
+ "khhhhhhhhhhhhhk.",
+ "khhhhhshhhshhhk.",
+ "khhhsssssssshhk.",
+ "khhssessssesssk.",
+ "khhssessssessk..",
+ ".khspssssssspk..",
+ "..kSssssssssk...",
+ "...kkSSSSSkk...."];
+const boyBody=[
+ "....kbbwwbbk....",
+ "...kbbbwwbbbk...",
+ "...ksbbbbbbsk...",
+ "...ksBbbbbBsk...",
+ "....kBBBBBBk....",];
+const girlHead=[
+ ".....kkkkkk.....",
+ "...kkHHhhhhkk...",
+ "..kHHhhhhhhhhk..",
+ ".kHhhhhhhhhhhrk.",
+ ".khhhhhhhhhhrrrk",
+ "khhhhhshhshhhrk.",
+ "khhhsssssssshhk.",
+ "khhssessssesshk.",
+ "khhssessssesshk.",
+ "khhspsssssspshk.",
+ "khhhSsssssssShk.",
+ "khhhkkSSSSkkhhk."];
+const girlBody=[
+ "khhhkrrwwrrkhhk.",
+ ".khkrrrrrrrrkk..",
+ "..ksrRrrrrRsk...",
+ "..kkRrrrrrrRk...",
+ "...kRRRRRRRRk..."];
+const legs={
+  boy:[["....knnkknnk....","....knnk.knnk...","....kook.kook..."],
+       ["...knnk...knnk..","..knnk.....knnk.","..kook.....kook."],
+       [".....knnnnk.....",".....knnnnk.....",".....koooook...."]],
+  girl:[["....kssk.kssk...","....kssk.kssk...","....koook.koook."]]};
+// closed, happy eyes
+const shut=head=>head.map((r,j)=>j===7?r.replace(/ssesssses/,'seeesseee'):j===8?r.replace(/e/g,'s'):r);
+const flip=c=>{const f=make(c.width,c.height),x=f.getContext('2d');x.translate(c.width,0);x.scale(-1,1);x.drawImage(c,0,0);return f};
+const BOY=legs.boy.map(l=>sprite([...boyHead,...boyBody,...l]));
+const BOYL=BOY.map(flip);
+const BOYKISS=sprite([...shut(boyHead),...boyBody,...legs.boy[0]]);
+const GIRL=flip(sprite([...girlHead,...girlBody,...legs.girl[0]]));
+const GIRLKISS=flip(sprite([...shut(girlHead),...girlBody,...legs.girl[0]]));
+const HEART=sprite([".kk.kk.","krrkrrk","krwrrrk","krrrrrk",".krrrk.","..krk..","...k..."]);
+
+/* ---------- scenery ---------- */
+function rect(x,c,a,b,d,e){x.fillStyle=c;x.fillRect(Math.round(a),Math.round(b),d,e)}
+function disc(x,c,cx,cy,r){for(let j=-r;j<=r;j++){const q=Math.floor(Math.sqrt(r*r-j*j+r*.8));rect(x,c,cx-q,cy+j,q*2+1,1)}}
+function cloud(x,y,s){
+  const puffs=[[-10,1,6],[-1,-4,8],[9,-1,7],[15,3,4],[2,2,7]];
+  for(const [c,dy] of [['#b9e3fb',2],['#ffffff',0]])
+    for(const [a,b,r] of puffs)disc(w,c,Math.round(x+a*s),Math.round(y+b*s)+dy,Math.max(2,Math.round(r*s)));
+}
+function hills(color,base,amp,freq,phase){
+  for(let x=-M;x<W+M;x+=2){const h=Math.round((base+Math.sin(x*freq+phase)*amp+Math.sin(x*freq*2.3)*amp*.35)/2)*2;
+    rect(w,color,x,floor-h,2,h)}
+}
+function tree(x){
+  rect(w,'#241626',x-3,floor-16,7,16);rect(w,'#8a5535',x-2,floor-16,5,16);
+  for(const [c,d] of [['#241626',1],['#3f9d4a',0]]){disc(w,c,x,floor-26,11+d);disc(w,c,x-8,floor-19,7+d);disc(w,c,x+8,floor-19,7+d)}
+  disc(w,'#6cc35a',x-3,floor-30,5);
+}
+function scene(){
+  w.setTransform(1,0,0,1,M,0);
+  const sky=['#2a9fe8','#3fb4f0','#5cc6f6','#82d6fa','#aee6fc'];
+  sky.forEach((c,i)=>rect(w,c,-M,i?floor*(.2+i*.16):0,W+M*2,i===4?floor*.2:floor*(i?.17:.37)));
+  disc(w,'#fff3a8',Math.round(W*.14),Math.round(floor*.2),11);disc(w,'#ffe066',Math.round(W*.14),Math.round(floor*.2),8);
+  const span=W+M*2+60,drift=still?0:t*3;
+  [[.04,.14,1],[.2,.38,.6],[.37,.2,.8],[.5,.46,.55],[.63,.12,1.1],[.78,.36,.75],[.92,.22,.9]]
+    .forEach(([fx,fy,s])=>cloud((fx*span+drift*s)%span-M-30,fy*floor,s));
+  hills('#8fd6b4',24,9,.034,1);hills('#62bd78',12,7,.052,4);
+  tree(Math.round(W*.25));tree(Math.round(W*.52));tree(Math.round(W*1.08));tree(Math.round(-W*.3));
+  rect(w,'#9be15d',-M,floor,W+M*2,4);rect(w,'#63b843',-M,floor+4,W+M*2,4);
+  rect(w,'#a65356',-M,floor+8,W+M*2,H*2);
+  for(let x=-M;x<W+M;x+=6){const n=Math.abs(x*7)%13;
+    rect(w,'#63b843',x,floor+8,3,1+n%3);
+    rect(w,'#8b3f47',x+n%5,floor+14+n*2,3,2);rect(w,'#bd6a66',x+n%4,floor+30+(n*5)%23,2,2);
+    if(n<3){const f=x+2,c=['#ffffff','#ffe066','#ff8fb0'][n];
+      rect(w,'#2f7d32',f,floor-3,1,3);rect(w,c,f-1,floor-5,3,1);rect(w,c,f,floor-6,1,3);rect(w,'#ffb000',f,floor-5,1,1)}}
+}
+
+/* ---------- the sign, drawn in its own pixel grid ---------- */
+const FONT={I:["111","010","010","010","010","010","111"],L:["10000","10000","10000","10000","10000","10000","11111"],
+  K:["10001","10010","10100","11000","10100","10010","10001"],E:["11111","10000","10000","11110","10000","10000","11111"],
+  U:["10001","10001","10001","10001","10001","10001","01110"]};
+const sg=make(100,88),s=sg.getContext('2d');
+(function(){
+  rect(s,'#241626',3,1,94,54);rect(s,'#c98f5c',5,3,90,50);rect(s,'#e3b07a',5,3,90,46);
+  for(const [a,b] of [[3,1],[96,1],[3,54],[96,54]])s.clearRect(a,b,1,1);
+  for(let i=0;i<40;i++)rect(s,'#d29d68',8+(i*37)%83,6+(i*13)%40,2,1);
+  let x=12;
+  for(const q of "I LIKE U"){if(q===' '){x+=8;continue}
+    const f=FONT[q];f.forEach((r,j)=>[...r].forEach((v,i)=>{if(v==='1')rect(s,'#241626',x+i*2,21+j*2,2,2)}));x+=f[0].length*2+2}
+  for(const left of [true,false]){
+    const m=(a,b,c,d,e)=>rect(s,c,left?a:100-a-d,b,d,e);
+    m(1,40,'#241626',16,48);m(3,42,'#ffd2ae',12,46);m(3,42,'#e8a987',3,46);
+    m(15,44,'#241626',10,12);m(13,46,'#ffd2ae',10,8);m(15,52,'#e8a987',8,2);
+    for(const [a,b] of [[1,40],[2,40],[1,41],[16,40]])s.clearRect(left?a:99-a,b,1,1);
+  }
+})();
+
+const ease=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)};
+const put=(img,x,y)=>w.drawImage(img,Math.round(x),Math.round(y));
+
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000||0);last=now;t+=dt;
+  const move=held.d-held.a,near=girl-14,before=boy;
+  boy=Math.max(8,Math.min(near,boy+move*48*dt));
+  if(move)dir=move;
+  step=boy!==before?step+dt*9:0;
+  const together=boy>=near-.5;
+  love=Math.max(0,Math.min(1,love+(together?dt/2:-dt)));
+
+  scene();
+  const bob=still?0:Math.floor(t*2)%2;
+  const kiss=love>.12;
+  rect(w,'rgba(0,0,0,.2)',boy-6,floor,12,2);rect(w,'rgba(0,0,0,.2)',girl-6,floor,12,2);
+  put(kiss?GIRLKISS:GIRL,girl-8-(kiss?1:0),floor-19-(kiss?0:bob));
+  const walking=boy!==before,pose=walking?[1,0,2,0][Math.floor(step)%4]:0;
+  put(kiss?BOYKISS:(together||dir>0?BOY:BOYL)[pose],boy-8+(kiss?1:0),floor-20-(walking&&pose===2?1:0));
+  if(love>.2)for(let i=0;i<6;i++){const k=still?i/6:(t*.35+i/6)%1;
+    w.globalAlpha=(1-k)*ease(love*2);
+    put(HEART,(boy+girl)/2-3+Math.sin(i*2.4+k*5)*11,floor-24-k*34);w.globalAlpha=1}
+
+  // movie camera: push in on the couple
+  const z=1+ease((love-.1)/.5),vw=W/z,vh=H/z;
+  const k=z-1,cx=(boy+girl)/2;
+  const sx=(cx-vw/2)*k,sy=(floor-11-vh*.27)*k;
+  g.drawImage(world,sx+M,sy,vw,vh,0,0,W*P,H*P);
+
+  // letterbox bars
+  const bar=Math.round(ch*.08*ease(love/.3));
+  g.fillStyle='#120b16';g.fillRect(0,0,cw,bar);g.fillRect(0,ch-bar,cw,bar);
+
+  const up=ease((love-.55)/.45);
+  if(up>0){
+    const q=Math.max(2,Math.floor(Math.min(cw*.92/100,ch*.5/80)));
+    const y=ch-up*(80*q+bar)+(still?0:Math.round(Math.sin(t*3))*q);
+    g.drawImage(sg,Math.round((cw-100*q)/2),Math.round(y),100*q,88*q);
+    g.fillRect(0,ch-bar,cw,bar);
+  }
+  // fade in from black, like the start of a level
+  if(t<.8&&!still){g.globalAlpha=1-t/.8;g.fillRect(0,0,cw,ch);g.globalAlpha=1}
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
